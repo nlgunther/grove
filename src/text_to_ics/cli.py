@@ -6,11 +6,11 @@ pipeline lives in run().
 """
 import argparse
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from shared.calendar.ics_writer import ICSWriter
-from .adapter import to_calendar_event
+from .adapter import DEFAULT_DURATION, to_calendar_event
 from .extractor import EventExtractor
 from .heuristic_extractor import HeuristicExtractor
 
@@ -30,17 +30,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--extractor", choices=["heuristic", "llm"], default="heuristic",
         help="Extraction backend (default: heuristic, no API calls)",
     )
+    parser.add_argument(
+        "--duration", type=int, default=int(DEFAULT_DURATION.total_seconds() // 60),
+        metavar="MINUTES", help="Length of events that give no end time (default: %(default)s)",
+    )
     return parser
 
 
-def run(text: str, extractor: EventExtractor, tz: str, calendar_name: str) -> str:
+def run(text: str, extractor: EventExtractor, tz: str, calendar_name: str,
+        default_duration: timedelta = DEFAULT_DURATION) -> str:
     """Extract events from text and return the complete .ics content."""
     reference = datetime.now(ZoneInfo(tz))
     specs = extractor.extract(text, reference=reference)
 
     writer = ICSWriter(calendar_name)
     for spec in specs:
-        writer.add_event(to_calendar_event(spec))
+        writer.add_event(to_calendar_event(spec, default_duration))
     return writer.to_string()
 
 
@@ -56,7 +61,8 @@ def main(argv=None) -> int:
     text = args.text if args.text is not None else sys.stdin.read()
 
     try:
-        ics_content = run(text, _get_extractor(args.extractor), args.tz, args.calendar_name)
+        ics_content = run(text, _get_extractor(args.extractor), args.tz,
+                          args.calendar_name, timedelta(minutes=args.duration))
     except ValueError as exc:
         print(f"text2ics: {exc}", file=sys.stderr)
         return 1

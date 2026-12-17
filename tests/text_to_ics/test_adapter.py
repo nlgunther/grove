@@ -1,7 +1,7 @@
 """
 Tests for text_to_ics.adapter.
 """
-from datetime import datetime, date, timezone
+from datetime import datetime, date, timedelta, timezone
 
 from text_to_ics.adapter import to_calendar_event
 from text_to_ics.models import EventSpec
@@ -44,3 +44,19 @@ def test_uid_differs_for_different_events():
     spec_a = EventSpec(title="Dentist", start=datetime(2026, 6, 1, 15, 0, tzinfo=timezone.utc))
     spec_b = EventSpec(title="Vet", start=datetime(2026, 6, 1, 15, 0, tzinfo=timezone.utc))
     assert to_calendar_event(spec_a).uid != to_calendar_event(spec_b).uid
+
+
+def test_timed_event_without_end_gets_default_duration():
+    spec = EventSpec(title="Dentist", start=datetime(2026, 6, 1, 15, 0, tzinfo=timezone.utc))
+    assert "DTEND:20260601T160000Z" in to_calendar_event(spec).to_ics()
+
+
+def test_default_duration_is_overridable():
+    spec = EventSpec(title="Dentist", start=datetime(2026, 6, 1, 15, 0, tzinfo=timezone.utc))
+    event = to_calendar_event(spec, default_duration=timedelta(minutes=30))
+    assert "DTEND:20260601T153000Z" in event.to_ics()
+
+
+def test_all_day_event_without_end_has_no_dtend():
+    spec = EventSpec(title="Trip", start=datetime(2026, 7, 4, tzinfo=timezone.utc), all_day=True)
+    assert "DTEND" not in to_calendar_event(spec).to_ics()

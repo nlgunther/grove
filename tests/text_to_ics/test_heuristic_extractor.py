@@ -83,3 +83,40 @@ def test_bare_number_is_not_a_time():
 def test_invalid_time_or_date_raises_value_error(line):
     with pytest.raises(ValueError):
         HeuristicExtractor().extract(line, reference=REFERENCE)
+
+
+# --- month-name dates and weekday cross-checks (REFERENCE is Wed 2026-09-16) ---
+
+def test_month_name_date_with_weekday_qualifier():
+    spec = HeuristicExtractor().extract(
+        "Adam fundate Wed Jan.6 at 1:30pm", reference=REFERENCE)[0]
+    assert spec.title == "Adam fundate"
+    assert spec.start == datetime(2027, 1, 6, 13, 30, tzinfo=TZ)
+
+
+@pytest.mark.parametrize("line, expected", [
+    ("party Sep 16", datetime(2026, 9, 16, 9, 0, tzinfo=TZ)),        # today counts
+    ("party Sep 15", datetime(2027, 9, 15, 9, 0, tzinfo=TZ)),        # passed → next year
+    ("party January 6, 2028", datetime(2028, 1, 6, 9, 0, tzinfo=TZ)),
+    ("party 1/6/2027 (Wed) 3pm", datetime(2027, 1, 6, 15, 0, tzinfo=TZ)),
+    ("party Thursday, Sept 17", datetime(2026, 9, 17, 9, 0, tzinfo=TZ)),
+])
+def test_absolute_date_forms(line, expected):
+    spec = HeuristicExtractor().extract(line, reference=REFERENCE)[0]
+    assert (spec.title, spec.start) == ("party", expected)
+
+
+def test_weekday_disagreeing_with_date_raises():
+    with pytest.raises(ValueError, match="doesn't match"):
+        HeuristicExtractor().extract("party Thu Jan 6, 2027", reference=REFERENCE)
+
+
+def test_abbreviated_weekday_alone_is_title_text_not_a_date():
+    spec = HeuristicExtractor().extract("Sun Valley trip tomorrow", reference=REFERENCE)[0]
+    assert spec.title == "Sun Valley trip"
+    assert spec.start.date().isoformat() == "2026-09-17"
+
+
+def test_absolute_date_wins_over_relative_phrase():
+    spec = HeuristicExtractor().extract("monday standup moved to Oct 1", reference=REFERENCE)[0]
+    assert spec.start.date().isoformat() == "2026-10-01"

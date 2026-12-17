@@ -8,26 +8,46 @@ be swappable with an LLM-backed extractor (see llm_extractor.py) rather
 than a lesser version of it.
 
 Contract: one event per non-blank input line. Each line must contain a
-recognizable date phrase (today/tomorrow/+N/a weekday name/an ISO or
-US-format date, or compact YYYYMMDD); a time-of-day phrase ("3pm",
-"15:00", "12:55", "noon",
+recognizable date phrase: an absolute date (month name + day such as
+"Jan 6" / "Jan.6" / "January 6, 2027", ISO, US-format, or compact
+YYYYMMDD) or a relative one (today/tomorrow/+N/a weekday name spelled out
+in full). An absolute date wins over a relative phrase on the same line.
+A weekday written right beside an absolute date ("Wed Jan.6",
+"1/6/2027 (Wed)") is a cross-check: it must agree with the date, or the
+line raises. A time-of-day phrase ("3pm", "15:00", "12:55", "noon",
 "midnight") is optional and defaults to 9:00 AM local time when absent.
 Anything else in the line becomes the title.
+
+Example:
+    "Adam fundate Wed Jan.6 at 1:30pm"
+    # → EventSpec(title="Adam fundate", start=2027-01-06 13:30)
 """
 import re
 from datetime import date, datetime, time
 
-from shared.dates import parse_date
+from shared.dates import (
+    MONTH_DAY_PATTERN, WEEKDAY_NAMES, WEEKDAY_PATTERN, WEEKDAY_WORDS, parse_date,
+)
 from .models import EventSpec
 
+_ABSOLUTE_DATE = (
+    rf"{MONTH_DAY_PATTERN}|\b(?:\d{{4}}-\d{{2}}-\d{{2}}|\d{{8}}|\d{{1,2}}/\d{{1,2}}/\d{{4}})\b"
+)
+# A weekday right beside an absolute date qualifies that date rather than
+# naming a second one; abbreviations ("Wed") are only recognized here, so a
+# title word like "Sun" in "Sun Valley trip tomorrow" is never read as a date.
+_ABSOLUTE_DATE_RE = re.compile(
+    rf"(?:(?P<before>{WEEKDAY_PATTERN})[\s,]*)?"
+    rf"(?P<date>{_ABSOLUTE_DATE})"
+    rf"(?:[\s,]*\(?(?P<after>{WEEKDAY_PATTERN})\)?)?",
+    re.IGNORECASE,
+)
 # "+2" doesn't get a \b before the "+" (a space and a "+" are both
 # non-word characters, so there's no word-boundary transition between
 # them) -- so it's pulled out of the \b(...)\b group as its own
 # alternative rather than silently failing to match.
-_DATE_TOKEN_RE = re.compile(
-    r"\b(?:today|tomorrow|yesterday|"
-    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
-    r"\d{4}-\d{2}-\d{2}|\d{8}|\d{1,2}/\d{1,2}/\d{4})\b|\+\d+",
+_RELATIVE_DATE_RE = re.compile(
+    rf"\b(?:today|tomorrow|yesterday|{'|'.join(WEEKDAY_NAMES)})\b|\+\d+",
     re.IGNORECASE,
 )
 # "3pm" / "9:30am" (12-hour) or "15:00" / "12:55" (24-hour, colon required so
@@ -54,22 +74,35 @@ class HeuristicExtractor:
         return specs
 
     def _extract_line(self, line: str, reference: datetime) -> EventSpec:
-        date_match = _DATE_TOKEN_RE.search(line)
-        if not date_match:
-            raise ValueError(
-                f"No recognizable date in: {line!r} "
-                "(try today/tomorrow/+N/a weekday name/an ISO, compact or US date)"
-            )
-        iso_date = parse_date(date_match.group(0), today=reference.date())
-        if iso_date is None:
-            raise ValueError(f"Invalid date {date_match.group(0)!r} in: {line!r}")
-        event_date = date.fromisoformat(iso_date)
-
+        event_date, date_span = self._extract_date(line, reference)
         event_time, time_span = self._extract_time(line)
-        title = self._strip_tokens(line, date_match.span(), time_span)
+        title = self._strip_tokens(line, date_span, time_span)
 
         start = datetime.combine(event_date, event_time, tzinfo=reference.tzinfo)
         return EventSpec(title=title, start=start, all_day=False)
+
+    @staticmethod
+    def _extract_date(line: str, reference: datetime) -> tuple[date, tuple[int, int]]:
+        absolute = _ABSOLUTE_DATE_RE.search(line)
+        match = absolute or _RELATIVE_DATE_RE.search(line)
+        if not match:
+            raise ValueError(
+                f"No recognizable date in: {line!r} (try today/tomorrow/+N/"
+                "a weekday name/Jan 6/an ISO, compact or US date)"
+            )
+        token = absolute["date"] if absolute else match.group(0)
+        iso_date = parse_date(token, today=reference.date())
+        if iso_date is None:
+            raise ValueError(f"Invalid date {token!r} in: {line!r}")
+        event_date = date.fromisoformat(iso_date)
+
+        if absolute:
+            for word in filter(None, (absolute["before"], absolute["after"])):
+                if WEEKDAY_WORDS[word.lower().rstrip(".")] != event_date.weekday():
+                    raise ValueError(
+                        f"{word!r} doesn't match {event_date:%a %Y-%m-%d} in: {line!r}"
+                    )
+        return event_date, match.span()
 
     def _extract_time(self, line: str):
         m = _TIME_RE.search(line)

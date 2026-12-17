@@ -109,7 +109,7 @@ add --tag <n> [options]                  # full syntax
 | `--id False`          | Disable auto-ID                                   |
 | `-a <key=value>`      | Custom attribute (repeatable) — see below         |
 
-`--due` accepts all formats understood by `shared.dates.parse_date`: `today`, `tomorrow`, `+N`, weekday names, ISO, compact ISO (`YYYYMMDD`), and US format.
+`--due` accepts all formats understood by `shared.dates.parse_date`: `today`, `tomorrow`, `+N`, weekday names (full or abbreviated: `wed`, `thurs`), month names (`jan 6`, `January 6, 2027`; no year → next occurrence), ISO, compact ISO (`YYYYMMDD`), and US format.
 
 ```bash
 add task "Review PR"
@@ -653,17 +653,17 @@ maintenance --optimize
 
 Both tools resolve `--due` values through `shared.dates.parse_date`.
 
-| Input               | Result                            |
-| ------------------- | --------------------------------- |
-| `today`             | Current date                      |
-| `tomorrow`          | +1 day                            |
-| `yesterday`         | −1 day                            |
-| `+N`                | +N days                           |
-| `monday` … `sunday` | Next occurrence (never today)     |
-| `2026-12-25`        | ISO passthrough                   |
-| `12/25/2026`        | US format → ISO                   |
+| Input               | Result                               |
+| ------------------- | ------------------------------------ |
+| `today`             | Current date                         |
+| `tomorrow`          | +1 day                               |
+| `yesterday`         | −1 day                               |
+| `+N`                | +N days                              |
+| `monday` … `sunday` | Next occurrence (never today)        |
+| `2026-12-25`        | ISO passthrough                      |
+| `12/25/2026`        | US format → ISO                      |
 | `20261225`          | Compact ISO → ISO (exactly 8 digits) |
-| anything else       | `None` (original value preserved) |
+| anything else       | `None` (original value preserved)    |
 
 Multi-word expressions require quotes: `--due "next friday"`.
 
@@ -726,21 +726,27 @@ Turns free text into a Google-Calendar-ready `.ics` file. A third CLI
 alongside `manifest`/`scheduler`, installed from the same package.
 
 ```
-text2ics [text] [-o OUTPUT] [--calendar-name NAME] [--tz TZ] [--extractor {heuristic,llm}]
+text2ics [text] [-o OUTPUT] [--calendar-name NAME] [--tz TZ] [--extractor {heuristic,llm}] [--duration MINUTES]
 ```
 
-| Option | Description |
-| --- | --- |
-| `text` | Event text. Omit to read from stdin (one event per line). |
-| `-o, --output` | Output `.ics` path. Omit to print to stdout. |
-| `--calendar-name` | `X-WR-CALNAME` shown in the calendar app's import dialog. Default: `text-to-ics`. |
-| `--tz` | Reference timezone for resolving relative phrases. Default: `America/Los_Angeles`. |
-| `--extractor` | `heuristic` (default, no network) or `llm` (Claude-backed, handles messier text). |
+| Option            | Description                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `text`            | Event text. Omit to read from stdin (one event per line).                          |
+| `-o, --output`    | Output `.ics` path. Omit to print to stdout.                                       |
+| `--calendar-name` | `X-WR-CALNAME` shown in the calendar app's import dialog. Default: `text-to-ics`.  |
+| `--tz`            | Reference timezone for resolving relative phrases. Default: `America/Los_Angeles`. |
+| `--extractor`     | `heuristic` (default, no network) or `llm` (Claude-backed, handles messier text).  |
+| `--duration`      | Length in minutes of timed events that give no end time. Default: `60`.            |
 
 The **heuristic** extractor is offline and deterministic: one event per
-non-blank input line, each line needs an explicit date phrase
-(`today`/`tomorrow`/`+N`/a weekday name/an ISO, compact `YYYYMMDD`, or US
-date). The time is optional and defaults to 9:00 AM; it may be written as
+non-blank input line, each line needs an explicit date phrase: an
+absolute date (`Jan 6`, `Jan.6`, `January 6, 2027` — no year means the
+next occurrence — or ISO, compact `YYYYMMDD`, US date) or a relative one
+(`today`/`tomorrow`/`+N`/a weekday name spelled out in full). An absolute
+date wins over a relative phrase. A weekday right beside an absolute date
+(`Wed Jan.6`, `1/6/2027 (Wed)`) must agree with it or the line raises;
+abbreviated weekdays are only recognized in that position, so `Sun` in
+`Sun Valley trip tomorrow` stays in the title. The time is optional and defaults to 9:00 AM; it may be written as
 12-hour (`3pm`, `9:30am`), 24-hour with a colon (`15:00`, `12:55`),
 `noon`, or `midnight`. A bare number without a colon or am/pm is never
 read as a time. A line with no recognizable date, or an invalid date or
@@ -752,6 +758,7 @@ that doesn't fit the one-line-per-event contract. Requires
 
 ```bash
 text2ics "dentist tomorrow at 3pm" -o dentist.ics
+text2ics "Adam fundate Wed Jan.6 at 1:30pm" -o adam.ics
 
 # One event per line, read from a file (works in cmd.exe and bash):
 #   Dentist piscotta 20270419 12:55

@@ -62,7 +62,7 @@ add task "No ID" --id False
 add task "Custom" --id my-id-123
 ```
 
-`--due` accepts natural language: `today`, `tomorrow`, `yesterday`, `+N`, weekday names, `YYYY-MM-DD`, `YYYYMMDD`, `MM/DD/YYYY`.
+`--due` accepts natural language: `today`, `tomorrow`, `yesterday`, `+N`, weekday names (`wed`, `thursday`), month names (`jan 6`, `Jan 6, 2027`), `YYYY-MM-DD`, `YYYYMMDD`, `MM/DD/YYYY`.
 
 `--location` / `-l` is shorthand for `-a location=<value>`. Both produce the same XML attribute and are queryable with `//task[@location]`.
 
@@ -365,6 +365,8 @@ EOF
 uv run text2ics -o items.ics < items.txt             # file, one event per line
 text2ics --tz America/New_York "..." -o out.ics       # non-default reference tz
 text2ics --extractor llm "..." -o out.ics             # Claude-backed, needs ANTHROPIC_API_KEY
+text2ics "vet Wed Jan.6 2pm" -o vet.ics              # month names; adjacent weekday is cross-checked
+text2ics --duration 30 "..." -o out.ics              # events without an end time last 30 min (default 60)
 ```
 
 Heuristic backend (default) needs an explicit date word per line
